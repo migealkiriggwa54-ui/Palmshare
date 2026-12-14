@@ -1,1 +1,55 @@
 
+
+name: Build Palm Share APK
+
+on:
+  push:
+    paths:
+      - 'palmshare.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Unpack project
+        run: |
+          mkdir -p proj
+          unzip -q -o palmshare.zip -d proj
+          mkdir -p proj/app/src/main/assets
+
+      - name: Download the hand-detection model
+        run: |
+          curl -fL --retry 3 -o proj/app/src/main/assets/hand_landmarker.task \
+            https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+          ls -la proj/app/src/main/assets
+
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Build APK
+        working-directory: proj
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp proj/app/build/outputs/apk/release/app-release.apk PalmShare.apk
+          gh release create "build-${{ github.run_number }}" PalmShare.apk \
+            --title "Palm Share build ${{ github.run_number }}" \
+            --notes "Download PalmShare.apk below and install it on your phone."
